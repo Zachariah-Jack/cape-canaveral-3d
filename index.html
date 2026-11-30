@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cape Canaveral &amp; Port Canaveral — Photorealistic 3D Open World</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen">
+      <div class="loading-card">
+        <div class="loading-badge">FLORIDA SPACE COAST · REAL-TIME 3D</div>
+        <h1>Cape Canaveral &amp; Port Canaveral</h1>
+        <p id="loading-status">Initializing 3D world engine &amp; geographic data…</p>
+        <div class="progress-track">
+          <div id="loading-bar"></div>
+        </div>
+        <div class="loading-sub">28.4090° N, 80.6100° W · 1:1 Metric Scale · OpenStreetMap Verified</div>
+      </div>
+    </div>
+
+    <!-- Top Telemetry & Compass Bar -->
+    <header id="hud-top">
+      <div class="brand-cluster">
+        <div class="brand-title">CAPE CANAVERAL <span class="accent">3D</span></div>
+        <div class="brand-coords" id="hud-coords">28.4090° N · 80.6100° W · ALT 140m</div>
+      </div>
+
+      <div class="compass-bar">
+        <div class="compass-heading" id="hud-heading">HDG 090° E</div>
+        <div class="compass-speed" id="hud-speed">0.0 m/s</div>
+        <div class="compass-fps" id="hud-fps">60 FPS</div>
+      </div>
+
+      <div class="mode-cluster">
+        <button class="pill-btn active" data-mode="fly" title="Free-Fly Drone / Flight Camera (WASD + Mouse)">✈ Free Fly</button>
+        <button class="pill-btn" data-mode="walk" title="Street-Level Pedestrian Camera (1.7m eye height)">🚶 Street Walk</button>
+        <button class="pill-btn" data-mode="orbit" title="Orbit Inspection Camera">◎ Orbit</button>
+        <button class="icon-btn" id="btn-toggle-ui" title="Toggle HUD (H)">UI</button>
+      </div>
+    </header>
+
+    <!-- Left Quick-Teleport Landmarks Drawer -->
+    <aside id="hud-locations">
+      <div class="panel-header">
+        <span>LOCATIONS &amp; VESSELS</span>
+        <button id="btn-collapse-loc" class="mini-btn" title="Collapse">−</button>
+      </div>
+      <div id="locations-list" class="locations-scroll"></div>
+    </aside>
+
+    <!-- Right Environment & Graphics Controls -->
+    <aside id="hud-controls">
+      <div class="panel-header">
+        <span>ENVIRONMENT &amp; GRAPHICS</span>
+        <button id="btn-collapse-ctrl" class="mini-btn" title="Collapse">−</button>
+      </div>
+      <div id="controls-body" class="controls-body">
+        <div class="ctrl-row">
+          <label for="slider-time">Time of Day <span id="val-time">10:30 AM</span></label>
+          <input id="slider-time" type="range" min="5.5" max="22.5" step="0.05" value="10.5" />
+          <div class="preset-chips">
+            <button type="button" data-time="6.35">Sunrise</button>
+            <button type="button" data-time="10.8" class="active">Midday</button>
+            <button type="button" data-time="17.85">Golden</button>
+            <button type="button" data-time="20.6">Night</button>
+          </div>
+        </div>
+
+        <div class="ctrl-row">
+          <label for="slider-speed">Camera Speed <span id="val-speed">85 m/s</span></label>
+          <input id="slider-speed" type="range" min="5" max="320" step="5" value="85" />
+        </div>
+
+        <div class="ctrl-row">
+          <label for="slider-wave">Ocean Swell <span id="val-wave">1.0×</span></label>
+          <input id="slider-wave" type="range" min="0.2" max="2.2" step="0.1" value="1.0" />
+        </div>
+
+        <div class="ctrl-row">
+          <label for="slider-haze">Coastal Haze <span id="val-haze">0.4×</span></label>
+          <input id="slider-haze" type="range" min="0.0" max="2.0" step="0.1" value="0.4" />
+        </div>
+
+        <div class="ctrl-toggles">
+          <label class="toggle-item"><input type="checkbox" id="chk-rtrefl" checked /> RT Water Reflections</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-bloom" checked /> HDR Cinematic Bloom</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-cycle" /> Auto Day/Night Cycle</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-labels" checked /> Landmark Markers</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-traffic" checked /> Moving Ships &amp; Traffic</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-shadows" checked /> Dynamic Shadows</label>
+          <label class="toggle-item"><input type="checkbox" id="chk-minimap" checked /> Radar Minimap</label>
+        </div>
+
+        <div class="data-badge" id="data-provenance">
+          <strong>Data Provenance:</strong> Verified OSM coastlines, turning basins, roads &amp; footprints + procedural hero 3D ships &amp; Space Coast architecture.
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom Controls Hint + Minimap -->
+    <div id="hud-bottom">
+      <div class="controls-hint" id="controls-hint">
+        <span><b>Drag / PointerLock</b> Look</span>
+        <span><b>W A S D</b> Move</span>
+        <span><b>E / Space</b> Up</span>
+        <span><b>Q / C</b> Down</span>
+        <span><b>Shift</b> Boost 3×</span>
+        <span><b>Scroll</b> Speed / Zoom</span>
+        <span><b>1–9</b> Landmarks</span>
+        <span><b>H</b> Hide HUD</span>
+      </div>
+      <div id="minimap-wrap">
+        <canvas id="minimap-canvas" width="180" height="180"></canvas>
+        <div class="minimap-north">N</div>
+      </div>
+    </div>
+
+    <!-- 3D Projected Landmark Labels Layer -->
+    <div id="labels-layer"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
