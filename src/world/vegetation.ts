@@ -108,12 +108,12 @@ function createOakFoliageTexture(): THREE.CanvasTexture {
     const ry = 6 + rand() * 7;
     const rot = rand() * Math.PI;
 
-    // Darker shaded interior leaves -> brighter sunlit outer leaves
+    // Lush sunlit Florida Live Oak olive-emerald leaves (bright & vibrant under ACES filmic lighting!)
     const outer = radius / 212;
     const v = rand();
-    const r = Math.floor(34 + outer * 34 + v * 20);
-    const g = Math.floor(66 + outer * 48 + v * 26);
-    const b = Math.floor(28 + outer * 18 + v * 12);
+    const r = Math.floor(54 + outer * 44 + v * 24);
+    const g = Math.floor(104 + outer * 56 + v * 28);
+    const b = Math.floor(42 + outer * 22 + v * 14);
 
     ctx.save();
     ctx.translate(lx, ly);
@@ -430,8 +430,8 @@ function createBotanicalOakCanopyGeometry(): THREE.BufferGeometry {
       for (const idx of tris) {
         const pt = worldCorners[idx];
         pos.push(pt.x, pt.y, pt.z);
-        // Outward spherical canopy normals so sunlight wraps naturally across the whole oak crown!
-        const nx = pt.x, ny = Math.max(0.2, pt.y - 4.5), nz = pt.z;
+        // Upward-biased smooth spherical canopy normals so every leaf card catches Florida sunshine cleanly!
+        const nx = pt.x * 0.45, ny = Math.max(2.4, pt.y - 3.2), nz = pt.z * 0.45;
         const nl = Math.hypot(nx, ny, nz) || 1;
         norm.push(nx / nl, ny / nl, nz / nl);
         uv.push(pt.u, pt.v);
@@ -724,8 +724,10 @@ export function buildFloridaVegetation(
     });
     applyWindSway(oakCrownMat, 0.1);
     const oakCrownInst = new THREE.InstancedMesh(createBotanicalOakCanopyGeometry(), oakCrownMat, oakSpots.length);
-    oakCrownInst.castShadow = true;
-    oakCrownInst.receiveShadow = true;
+    // Avoid solid-quad shadow-map self-blackening on alpha-cutout leaf cards!
+    oakCrownInst.castShadow = false;
+    oakCrownInst.receiveShadow = false;
+    oakTrunkInst.castShadow = true;
 
     oakSpots.forEach((o, i) => {
       dummy.position.set(o.x, LAND_Y, o.z);
@@ -734,7 +736,7 @@ export function buildFloridaVegetation(
       dummy.updateMatrix();
       oakTrunkInst.setMatrixAt(i, dummy.matrix);
       oakCrownInst.setMatrixAt(i, dummy.matrix);
-      const tint = new THREE.Color().setHSL(0.28 + (rand() - 0.5) * 0.05, 0.15, 0.9 + (rand() - 0.5) * 0.18);
+      const tint = new THREE.Color().setHSL(0.27 + (rand() - 0.5) * 0.04, 0.12, 0.96 + (rand() - 0.5) * 0.08);
       oakCrownInst.setColorAt(i, tint);
     });
     group.add(oakTrunkInst, oakCrownInst);
@@ -751,7 +753,8 @@ export function buildFloridaVegetation(
     });
     applyWindSway(palmettoMat, 0.16);
     const palmettoInst = new THREE.InstancedMesh(createSawPalmettoGeometry(), palmettoMat, palmettoSpots.length);
-    palmettoInst.castShadow = true;
+    palmettoInst.castShadow = false;
+    palmettoInst.receiveShadow = false;
     palmettoSpots.forEach((s, i) => {
       dummy.position.set(s.x, LAND_Y, s.z);
       dummy.rotation.set(0, s.yaw, 0);
