@@ -481,9 +481,10 @@ export function buildCityBuildings(
   return {
     group,
     update(nightFactor: number) {
-      condoMat.emissiveIntensity = THREE.MathUtils.lerp(0.06, 2.2, nightFactor);
-      houseMat.emissiveIntensity = THREE.MathUtils.lerp(0.04, 1.85, nightFactor);
-      commMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 2.1, nightFactor);
+      const n = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.85);
+      condoMat.emissiveIntensity = n * 2.25;
+      houseMat.emissiveIntensity = n * 1.9;
+      commMat.emissiveIntensity = n * 2.15;
     },
   };
 }

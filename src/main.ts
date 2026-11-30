@@ -313,12 +313,12 @@ async function boot() {
     timeSlider.value = String(hr);
     timeVal.textContent = formatHour(hr);
     atmosphere.updateTimeOfDay(currentTime, hazeScale);
-    // Crisp zero-haze daylight bloom -> dramatic sunset/night radiance on ships, terminals & streetlights!
+    // ZERO bloom in bright midday (crystal-sharp ships, terminals & sky!) -> cinematic glow at Golden Hour & Night!
     const nf = atmosphere.nightFactor;
     const isGolden = currentTime < 7.2 || (currentTime > 16.9 && currentTime < 19.2);
-    bloomPass.strength = THREE.MathUtils.lerp(isGolden ? 0.24 : 0.06, 0.55, nf);
-    bloomPass.threshold = THREE.MathUtils.lerp(isGolden ? 0.88 : 0.98, 0.60, nf);
-    bloomPass.radius = THREE.MathUtils.lerp(0.35, 0.72, nf);
+    bloomPass.strength = THREE.MathUtils.lerp(isGolden ? 0.16 : 0.0, 0.52, nf);
+    bloomPass.threshold = THREE.MathUtils.lerp(isGolden ? 0.90 : 1.2, 0.62, nf);
+    bloomPass.radius = THREE.MathUtils.lerp(0.32, 0.70, nf);
   };
   applyTime(10.5);
 
@@ -503,8 +503,8 @@ async function boot() {
     // 1. Real-time planar water reflection pass (reflects ships, clouds, terminals & glowing night windows!)
     water.renderReflection(renderer, scene, camera, usePlanarRefl);
 
-    // 2. Main photorealistic PBR + HDR Bloom render pass
-    if (useBloom) {
+    // 2. Main photorealistic PBR render pass (bypass bloom composer during crisp zero-bloom midday for max sharpness & FPS!)
+    if (useBloom && bloomPass.strength > 0.01) {
       composer.render();
     } else {
       renderer.render(scene, camera);

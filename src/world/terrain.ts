@@ -156,16 +156,17 @@ export function buildTerrainAndHorizon(
 
   const LAND_Y = 1.65;
 
-  // 1. REAL SATELLITE ORTHOPHOTO TERRAIN (4096x4096 Zoom-16 Esri World Imagery — 100% crisp, zero grid!)
+  // 1. REAL SATELLITE ORTHOPHOTO TERRAIN + High-Frequency Close-Up Detail Texture (razor sharp from 10km down to 2m!)
   const coreTerrainMat = new THREE.MeshStandardMaterial({
     map: satCoreTex ?? textures.grassMap,
-    color: satCoreTex ? 0xffffff : 0xdbe6cf,
-    roughness: 0.92,
+    color: satCoreTex ? 0xf2f0ec : 0xdbe6cf,
+    roughness: 0.94,
     metalness: 0.0,
   });
-  // Subtle organic non-repeating micro-grain at street level (zero grid/checkerboard!)
   if (satCoreTex) {
     coreTerrainMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uGrassDetail = { value: textures.grassMap };
+      shader.uniforms.uConcDetail = { value: textures.concreteMap };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWP;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTerrainWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -173,35 +174,34 @@ export function buildTerrainAndHorizon(
         .replace(
           '#include <common>',
           `#include <common>
-           varying vec3 vTerrainWP;
-           float tHash(vec2 p) {
-             p = fract(p * vec2(127.1, 311.7));
-             p += dot(p, p + 34.23);
-             return fract(p.x * p.y);
-           }
-           float tNoise(vec2 p) {
-             vec2 i = floor(p);
-             vec2 f = fract(p);
-             f = f * f * (3.0 - 2.0 * f);
-             return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x),
-                        mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
-           }`
+           uniform sampler2D uGrassDetail;
+           uniform sampler2D uConcDetail;
+           varying vec3 vTerrainWP;`
         )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
            float gDist = length(cameraPosition - vTerrainWP);
-           float detailFade = 1.0 - smoothstep(25.0, 260.0, gDist);
-           float n1 = tNoise(vTerrainWP.xz * 1.35) - 0.5;
-           float n2 = tNoise(vTerrainWP.xz * 4.7) - 0.5;
-           diffuseColor.rgb *= (1.0 + (n1 * 0.07 + n2 * 0.045) * detailFade);`
+           // Smoothly blend crisp high-res real ground texture in below 260m so satellite pixels never look blurry!
+           float closeBlend = 1.0 - smoothstep(22.0, 260.0, gDist);
+           if (closeBlend > 0.01) {
+             vec2 detailUv = vTerrainWP.xz * 0.085;
+             vec3 gTex = texture2D(uGrassDetail, detailUv).rgb;
+             vec3 cTex = texture2D(uConcDetail, detailUv * 0.7).rgb;
+             // Detect green vegetated pixels vs grey/tan paved/sand pixels directly from the satellite color!
+             float greenness = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 4.5 + 0.25, 0.0, 1.0);
+             vec3 hiRes = mix(cTex, gTex, greenness);
+             // Color-matched detail overlay preserves exact satellite hue while injecting razor-sharp 1cm micro-texture!
+             vec3 detailMod = mix(diffuseColor.rgb, hiRes * (0.42 + diffuseColor.rgb * 0.92), closeBlend * 0.72);
+             diffuseColor.rgb = detailMod;
+           }`
         );
     };
   }
   const farTerrainMat = new THREE.MeshStandardMaterial({
     map: satWideTex ?? textures.grassMap,
-    color: satWideTex ? 0xf2f0ec : 0xb5c9a3,
-    roughness: 0.94,
+    color: satWideTex ? 0xebe9e4 : 0xb5c9a3,
+    roughness: 0.95,
     metalness: 0.0,
   });
 

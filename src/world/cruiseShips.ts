@@ -175,8 +175,16 @@ function createSuperstructureSlab(
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: height,
     bevelEnabled: false,
-    curveSegments: 10,
+    curveSegments: 16,
   });
+  // Normalize UVs smoothly so cabin glass textures never tile 300x and alias on curved bow slabs!
+  const uvAttr = geo.attributes.uv;
+  if (uvAttr) {
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, uvAttr.getX(i) * 0.025, uvAttr.getY(i) * 0.08);
+    }
+    uvAttr.needsUpdate = true;
+  }
   // Rotate so shape XY maps to XZ and extrude depth maps to +Y
   geo.rotateX(-Math.PI / 2);
   return geo;
@@ -1014,12 +1022,13 @@ export function buildCruiseFleet(
     movingShipPos,
     movingShipHeading,
     update(dt, elapsed, nightFactor, animateTraffic) {
-      // Dynamic night illumination on cruise ships!
-      const winEmissive = THREE.MathUtils.lerp(0.16, 2.35, nightFactor);
+      // Dynamic night illumination on cruise ships (zero artificial amber glow in midday!)
+      const n = THREE.MathUtils.smoothstep(nightFactor, 0.15, 0.82);
+      const winEmissive = n * 2.4;
       for (const m of nightWindowMats) {
         m.emissiveIntensity = winEmissive;
       }
-      const glowEmissive = THREE.MathUtils.lerp(0.35, 2.8, nightFactor);
+      const glowEmissive = THREE.MathUtils.lerp(0.08, 2.8, n);
       for (const m of glowMats) {
         m.emissiveIntensity = glowEmissive;
       }

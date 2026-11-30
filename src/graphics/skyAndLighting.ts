@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 export interface AtmosphereController {
-  sky: Sky;
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   fillLight: THREE.DirectionalLight;
@@ -16,23 +14,86 @@ export interface AtmosphereController {
   updateClouds: (dt: number) => void;
 }
 
+// Physically-calibrated custom GLSL Atmospheric Sky Dome (rich tropical Florida azure midday, dramatic golden sunset, starry night — ZERO whiteout blowout!)
+const SKY_VERTEX = /* glsl */ `
+  varying vec3 vWorldDir;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldDir = normalize(position);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const SKY_FRAGMENT = /* glsl */ `
+  uniform vec3 uZenithColor;
+  uniform vec3 uMidSkyColor;
+  uniform vec3 uHorizonColor;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunColor;
+  uniform float uGoldenFactor;
+  uniform float uNightFactor;
+
+  varying vec3 vWorldDir;
+
+  void main() {
+    vec3 dir = normalize(vWorldDir);
+    float elev = clamp(dir.y, 0.0, 1.0);
+
+    // Rich multi-stop Rayleigh-style vertical sky gradient
+    vec3 col = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.24, elev));
+    col = mix(col, uZenithColor, smoothstep(0.18, 0.82, elev));
+
+    // Warm horizon Mie scatter glow around the sun azimuth
+    vec3 sunD = normalize(uSunDir);
+    float sunDot = max(dot(dir, sunD), 0.0);
+    float horizonGlow = pow(1.0 - elev, 4.0) * pow(max(dot(normalize(vec3(dir.x, 0.0, dir.z)), normalize(vec3(sunD.x, 0.0, sunD.z))), 0.0), 3.0);
+    col += uSunColor * horizonGlow * mix(0.18, 0.65, uGoldenFactor) * (1.0 - uNightFactor);
+
+    // Crisp sun aureole + solar disc (only when above horizon)
+    float sunAbove = smoothstep(-0.04, 0.06, sunD.y);
+    float sunHalo = pow(sunDot, 28.0) * 0.28 + pow(sunDot, 220.0) * 0.65;
+    float sunDisc = smoothstep(0.99935, 0.99975, sunDot) * 2.2;
+    col += uSunColor * (sunHalo + sunDisc) * sunAbove * (1.0 - uNightFactor);
+
+    // Subtle below-horizon ocean-blue tint so planar reflections & far horizon never show white
+    if (dir.y < 0.0) {
+      col = mix(uHorizonColor, uZenithColor * 0.45, clamp(-dir.y * 4.0, 0.0, 1.0));
+    }
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
 export function createAtmosphere(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   cloudPuffMap?: THREE.CanvasTexture
 ): AtmosphereController {
-  const sky = new Sky();
-  sky.scale.setScalar(45000);
-  scene.add(sky);
+  // Custom calibrated sky dome sphere (always centered on world, never blows out to white!)
+  const skyUniforms: Record<string, THREE.IUniform> = {
+    uZenithColor: { value: new THREE.Color(0x0c4296) },
+    uMidSkyColor: { value: new THREE.Color(0x3a84d6) },
+    uHorizonColor: { value: new THREE.Color(0x98c9f0) },
+    uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.3).normalize() },
+    uSunColor: { value: new THREE.Color(0xfff4e0) },
+    uGoldenFactor: { value: 0 },
+    uNightFactor: { value: 0 },
+  };
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(26000, 32, 20),
+    new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX,
+      fragmentShader: SKY_FRAGMENT,
+      uniforms: skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  scene.add(skyDome);
 
-  const skyUniforms = sky.material.uniforms;
-  skyUniforms['turbidity'].value = 1.6;
-  skyUniforms['rayleigh'].value = 0.72;
-  skyUniforms['mieCoefficient'].value = 0.0022;
-  skyUniforms['mieDirectionalG'].value = 0.85;
-
-  // High-resolution 4096x4096 crisp soft directional sunlight!
-  const sunLight = new THREE.DirectionalLight(0xfff5e4, 2.55);
+  // High-resolution 4096x4096 crisp directional sunlight
+  const sunLight = new THREE.DirectionalLight(0xfff4e2, 2.15);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(4096, 4096);
   sunLight.shadow.camera.near = 25;
@@ -47,23 +108,23 @@ export function createAtmosphere(
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Sky / coastal sand bounce hemisphere light
-  const hemiLight = new THREE.HemisphereLight(0x8ec8f8, 0x6b6452, 0.78);
+  // Balanced sky/ground hemisphere ambient (keeps shadowed building sides & ship balconies richly sculpted!)
+  const hemiLight = new THREE.HemisphereLight(0x74b4f0, 0x565042, 0.68);
   scene.add(hemiLight);
 
-  // Subtle cool Atlantic ocean bounce fill from the East
-  const fillLight = new THREE.DirectionalLight(0x6fbcf8, 0.34);
+  // Subtle cool ocean fill light from the East
+  const fillLight = new THREE.DirectionalLight(0x5faef0, 0.28);
   fillLight.position.set(900, 340, 220);
   scene.add(fillLight);
 
-  // High-altitude Florida Space Coast Cumulus Clouds (strictly high in the sky at 2,400–3,400m, never near the ground!)
+  // High-altitude fluffy white Florida cumulus clouds (2,600–3,800m high in the blue sky — NEVER near the ground!)
   const cloudGroup = new THREE.Group();
   const cloudSprites: { sprite: THREE.Sprite; speed: number }[] = [];
   const cloudMat = new THREE.SpriteMaterial({
     map: cloudPuffMap ?? null,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.56,
+    opacity: 0.62,
     depthWrite: false,
     fog: false,
   });
@@ -74,16 +135,16 @@ export function createAtmosphere(
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 42; i++) {
-      const cx = (rand() - 0.5) * 28000;
-      const cz = (rand() - 0.5) * 28000;
-      const cy = 2400 + rand() * 1100;
+    for (let i = 0; i < 38; i++) {
+      const cx = (rand() - 0.5) * 26000;
+      const cz = (rand() - 0.5) * 26000;
+      const cy = 2600 + rand() * 1200;
       const clusterCount = 2 + Math.floor(rand() * 2);
       for (let k = 0; k < clusterCount; k++) {
         const sp = new THREE.Sprite(cloudMat);
         sp.position.set(cx + (rand() - 0.5) * 650, cy + (rand() - 0.5) * 120, cz + (rand() - 0.5) * 520);
-        const w = 1100 + rand() * 1200;
-        const h = w * (0.34 + rand() * 0.14);
+        const w = 1150 + rand() * 1250;
+        const h = w * (0.32 + rand() * 0.14);
         sp.scale.set(w, h, 1);
         cloudGroup.add(sp);
         cloudSprites.push({ sprite: sp, speed: 6 + rand() * 7 });
@@ -92,30 +153,29 @@ export function createAtmosphere(
     scene.add(cloudGroup);
   }
 
-  // Starfield points visible at night!
+  // Crisp night starfield + radiant Moon over the Atlantic Ocean
   const starPos: number[] = [];
   let sSeed = 777;
   const sRand = () => { sSeed = (sSeed * 16807) % 2147483647; return (sSeed - 1) / 2147483646; };
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 1100; i++) {
     const theta = sRand() * Math.PI * 2;
-    const phi = Math.acos(0.12 + sRand() * 0.88);
-    const r = 18000;
+    const phi = Math.acos(0.14 + sRand() * 0.86);
+    const r = 20000;
     starPos.push(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-  const starMat = new THREE.PointsMaterial({ color: 0xe2ecff, size: 36, transparent: true, opacity: 0, fog: false });
+  const starMat = new THREE.PointsMaterial({ color: 0xe6f0ff, size: 38, transparent: true, opacity: 0, fog: false });
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars);
 
-  // Glowing Moon disc over the Atlantic Ocean at night (matches moon specular direction in water shader!)
-  const moonMat = new THREE.MeshBasicMaterial({ color: 0xfff8e6, transparent: true, opacity: 0, fog: false });
+  const moonMat = new THREE.MeshBasicMaterial({ color: 0xfff6e0, transparent: true, opacity: 0, fog: false });
   const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(420, 20, 20), moonMat);
-  moonMesh.position.set(0.42 * 16000, 0.34 * 16000, -0.58 * 16000);
+  moonMesh.position.set(0.42 * 18000, 0.34 * 18000, -0.58 * 18000);
   scene.add(moonMesh);
 
-  // Distance atmospheric aerial-perspective fog
-  const fog = new THREE.FogExp2(0xa5cce8, 0.000095);
+  // Subtle distant atmospheric perspective fog (ultra-clear near camera!)
+  const fog = new THREE.FogExp2(0x98c9f0, 0.00003);
   scene.fog = fog;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -124,12 +184,11 @@ export function createAtmosphere(
   let lastEnvHour = -999;
 
   const sunDirection = new THREE.Vector3(0.5, 0.6, 0.4).normalize();
-  const sunColor = new THREE.Color(0xfff5e4);
-  const skyHorizonColor = new THREE.Color(0xa5cce8);
-  const skyZenithColor = new THREE.Color(0x1652a4);
+  const sunColor = new THREE.Color(0xfff4e2);
+  const skyHorizonColor = new THREE.Color(0x98c9f0);
+  const skyZenithColor = new THREE.Color(0x0c4296);
 
   const controller: AtmosphereController = {
-    sky,
     sunLight,
     hemiLight,
     fillLight,
@@ -152,83 +211,81 @@ export function createAtmosphere(
         Math.cos(azimuthRad) * cosE * 0.48
       ).normalize();
 
-      skyUniforms['sunPosition'].value.copy(sunDirection);
-
       const sunHeight = sunDirection.y;
       const nightFactor = THREE.MathUtils.smoothstep(-sunHeight, -0.08, 0.14);
       const goldenFactor = 1.0 - THREE.MathUtils.smoothstep(Math.abs(sunHeight - 0.11), 0.0, 0.25);
       controller.nightFactor = nightFactor;
 
-      skyUniforms['turbidity'].value = THREE.MathUtils.lerp(0.85, 5.8, goldenFactor) * (0.75 + hazeMultiplier * 0.25);
-      skyUniforms['rayleigh'].value = THREE.MathUtils.lerp(1.45, 2.8, goldenFactor) * (1 - nightFactor * 0.9);
-      skyUniforms['mieCoefficient'].value = THREE.MathUtils.lerp(0.0012, 0.0095, goldenFactor);
+      // Rich calibrated colors for tropical midday, fiery golden hour, and midnight indigo
+      const dayZenith = new THREE.Color(0x0c4296);
+      const goldZenith = new THREE.Color(0x1f3468);
+      const nightZenith = new THREE.Color(0x020612);
+      skyZenithColor.copy(dayZenith).lerp(goldZenith, goldenFactor * 0.78).lerp(nightZenith, nightFactor);
 
-      const daySun = new THREE.Color(0xfff6e8);
-      const goldSun = new THREE.Color(0xff8e38);
+      const dayMid = new THREE.Color(0x3a84d6);
+      const goldMid = new THREE.Color(0x70567d);
+      const nightMid = new THREE.Color(0x061024);
+      const midColor = dayMid.clone().lerp(goldMid, goldenFactor * 0.78).lerp(nightMid, nightFactor);
+
+      const dayHoriz = new THREE.Color(0x92c4ec);
+      const goldHoriz = new THREE.Color(0xee8d4d);
+      const nightHoriz = new THREE.Color(0x09162a);
+      skyHorizonColor.copy(dayHoriz).lerp(goldHoriz, goldenFactor * 0.9).lerp(nightHoriz, nightFactor);
+
+      const daySun = new THREE.Color(0xfff4e2);
+      const goldSun = new THREE.Color(0xff8c36);
       const moonSun = new THREE.Color(0x6c8cc4);
       sunColor.copy(daySun).lerp(goldSun, goldenFactor * 0.92).lerp(moonSun, nightFactor);
 
+      skyUniforms.uZenithColor.value.copy(skyZenithColor);
+      skyUniforms.uMidSkyColor.value.copy(midColor);
+      skyUniforms.uHorizonColor.value.copy(skyHorizonColor);
+      skyUniforms.uSunDir.value.copy(sunDirection);
+      skyUniforms.uSunColor.value.copy(sunColor);
+      skyUniforms.uGoldenFactor.value = goldenFactor;
+      skyUniforms.uNightFactor.value = nightFactor;
+
       sunLight.color.copy(sunColor);
-      sunLight.intensity = THREE.MathUtils.lerp(2.65, 0.28, nightFactor) * (0.68 + 0.32 * THREE.MathUtils.clamp(sunHeight * 3.0 + 0.3, 0.25, 1));
+      sunLight.intensity = THREE.MathUtils.lerp(2.35, 0.28, nightFactor) * (0.72 + 0.28 * THREE.MathUtils.clamp(sunHeight * 3.0 + 0.3, 0.25, 1));
 
-      const dayHoriz = new THREE.Color(0x7cb8e8);
-      const goldHoriz = new THREE.Color(0xeb9254);
-      const nightHoriz = new THREE.Color(0x050c1a);
-      skyHorizonColor.copy(dayHoriz).lerp(goldHoriz, goldenFactor * 0.88).lerp(nightHoriz, nightFactor);
+      hemiLight.color.copy(midColor).lerp(new THREE.Color(0xdcf0ff), 0.45 * (1 - nightFactor));
+      hemiLight.groundColor.setHex(nightFactor > 0.5 ? 0x0e1522 : 0x8c8474);
+      hemiLight.intensity = THREE.MathUtils.lerp(1.12, 0.24, nightFactor);
 
-      const dayZenith = new THREE.Color(0x0d47a1);
-      const goldZenith = new THREE.Color(0x213969);
-      const nightZenith = new THREE.Color(0x020710);
-      skyZenithColor.copy(dayZenith).lerp(goldZenith, goldenFactor * 0.72).lerp(nightZenith, nightFactor);
+      // Soft opposite-side sky bounce fill so shadowed facades stay airy & crisp in Florida daylight
+      fillLight.position.set(-sunDirection.x * 900, 420, -sunDirection.z * 900);
+      fillLight.intensity = THREE.MathUtils.lerp(0.55, 0.1, nightFactor);
 
-      hemiLight.color.copy(skyHorizonColor).lerp(new THREE.Color(0xdbeafe), 0.22 * (1 - nightFactor));
-      hemiLight.groundColor.setHex(nightFactor > 0.5 ? 0x101826 : 0x6b6450);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.76, 0.22, nightFactor);
+      // Tint clouds cleanly across day/sunset/night
+      const cloudDay = new THREE.Color(0xf8fbff);
+      const cloudGold = new THREE.Color(0xffbe88);
+      const cloudNight = new THREE.Color(0x111d30);
+      cloudMat.color.copy(cloudDay).lerp(cloudGold, goldenFactor * 0.88).lerp(cloudNight, nightFactor);
+      cloudMat.opacity = THREE.MathUtils.lerp(0.62, 0.08, nightFactor);
 
-      fillLight.intensity = THREE.MathUtils.lerp(0.34, 0.1, nightFactor);
-
-      // Tint clouds naturally across day, golden sunset, and midnight
-      const cloudDay = new THREE.Color(0xffffff);
-      const cloudGold = new THREE.Color(0xffcfa0);
-      const cloudNight = new THREE.Color(0x152236);
-      cloudMat.color.copy(cloudDay).lerp(cloudGold, goldenFactor * 0.85).lerp(cloudNight, nightFactor);
-      cloudMat.opacity = THREE.MathUtils.lerp(0.54, 0.08, nightFactor);
-
-      // Crisp starry Florida night sky + glowing Atlantic moon when sun sets
-      scene.background = nightFactor > 0.65 ? new THREE.Color(0x040a16) : null;
-      sky.visible = nightFactor <= 0.65;
-      starMat.opacity = THREE.MathUtils.smoothstep(nightFactor, 0.45, 0.9) * 0.92;
-      moonMat.opacity = THREE.MathUtils.smoothstep(nightFactor, 0.35, 0.85);
+      starMat.opacity = THREE.MathUtils.smoothstep(nightFactor, 0.42, 0.88) * 0.95;
+      moonMat.opacity = THREE.MathUtils.smoothstep(nightFactor, 0.32, 0.82);
 
       fog.color.copy(skyHorizonColor);
-      // Ultra-clean air across Port Canaveral & Cape Canaveral — gentle atmospheric fade only far toward the horizon!
-      fog.density = 0.000032 * hazeMultiplier * (1 + goldenFactor * 0.18);
+      fog.density = 0.00003 * hazeMultiplier * (1 + goldenFactor * 0.16);
 
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 0.92, nightFactor);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(0.92, 0.94, nightFactor);
 
+      // Rebuild PMREM HDR reflection cubemap from our clean calibrated sky dome!
       if (Math.abs(hour - lastEnvHour) > 0.35) {
         lastEnvHour = hour;
         const envScene = new THREE.Scene();
-        const envSky = new Sky();
-        envSky.scale.setScalar(1000);
-        const u = envSky.material.uniforms;
-        u['turbidity'].value = skyUniforms['turbidity'].value;
-        u['rayleigh'].value = skyUniforms['rayleigh'].value;
-        u['mieCoefficient'].value = skyUniforms['mieCoefficient'].value;
-        u['mieDirectionalG'].value = skyUniforms['mieDirectionalG'].value;
-        u['sunPosition'].value.copy(sunDirection);
-        envScene.add(envSky);
-
-        const oceanSphere = new THREE.Mesh(
-          new THREE.SphereGeometry(500, 16, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
-          new THREE.MeshBasicMaterial({
-            color: nightFactor > 0.5 ? 0x050e1c : 0x104166,
+        const envSky = new THREE.Mesh(
+          new THREE.SphereGeometry(500, 24, 16),
+          new THREE.ShaderMaterial({
+            vertexShader: SKY_VERTEX,
+            fragmentShader: SKY_FRAGMENT,
+            uniforms: skyUniforms,
             side: THREE.BackSide,
           })
         );
-        envScene.add(oceanSphere);
-
-        const nextEnv = pmrem.fromScene(envScene, 0.03);
+        envScene.add(envSky);
+        const nextEnv = pmrem.fromScene(envScene, 0.02);
         scene.environment = nextEnv.texture;
         if (envRT) envRT.dispose();
         envRT = nextEnv;
@@ -255,6 +312,6 @@ export function createAtmosphere(
     },
   };
 
-  controller.updateTimeOfDay(10.5, 0.8);
+  controller.updateTimeOfDay(10.5, 0.4);
   return controller;
 }
