@@ -56,16 +56,16 @@ export function createAtmosphere(
   fillLight.position.set(900, 340, 220);
   scene.add(fillLight);
 
-  // Drifting Volumetric-style Florida Space Coast Cumulus Clouds!
+  // High-altitude Florida Space Coast Cumulus Clouds (strictly high in the sky at 2,400–3,400m, never near the ground!)
   const cloudGroup = new THREE.Group();
   const cloudSprites: { sprite: THREE.Sprite; speed: number }[] = [];
   const cloudMat = new THREE.SpriteMaterial({
     map: cloudPuffMap ?? null,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.56,
     depthWrite: false,
-    fog: true,
+    fog: false,
   });
 
   if (cloudPuffMap) {
@@ -74,16 +74,16 @@ export function createAtmosphere(
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 65; i++) {
-      const cx = (rand() - 0.5) * 26000;
-      const cz = (rand() - 0.5) * 26000;
-      const cy = 950 + rand() * 680;
-      const clusterCount = 2 + Math.floor(rand() * 3);
+    for (let i = 0; i < 42; i++) {
+      const cx = (rand() - 0.5) * 28000;
+      const cz = (rand() - 0.5) * 28000;
+      const cy = 2400 + rand() * 1100;
+      const clusterCount = 2 + Math.floor(rand() * 2);
       for (let k = 0; k < clusterCount; k++) {
         const sp = new THREE.Sprite(cloudMat);
-        sp.position.set(cx + (rand() - 0.5) * 520, cy + (rand() - 0.5) * 90, cz + (rand() - 0.5) * 420);
-        const w = 750 + rand() * 980;
-        const h = w * (0.36 + rand() * 0.16);
+        sp.position.set(cx + (rand() - 0.5) * 650, cy + (rand() - 0.5) * 120, cz + (rand() - 0.5) * 520);
+        const w = 1100 + rand() * 1200;
+        const h = w * (0.34 + rand() * 0.14);
         sp.scale.set(w, h, 1);
         cloudGroup.add(sp);
         cloudSprites.push({ sprite: sp, speed: 6 + rand() * 7 });
@@ -192,7 +192,7 @@ export function createAtmosphere(
       const cloudGold = new THREE.Color(0xffcfa0);
       const cloudNight = new THREE.Color(0x152236);
       cloudMat.color.copy(cloudDay).lerp(cloudGold, goldenFactor * 0.85).lerp(cloudNight, nightFactor);
-      cloudMat.opacity = THREE.MathUtils.lerp(0.74, 0.16, nightFactor);
+      cloudMat.opacity = THREE.MathUtils.lerp(0.54, 0.08, nightFactor);
 
       // Crisp starry Florida night sky + glowing Atlantic moon when sun sets
       scene.background = nightFactor > 0.65 ? new THREE.Color(0x040a16) : null;
@@ -201,8 +201,8 @@ export function createAtmosphere(
       moonMat.opacity = THREE.MathUtils.smoothstep(nightFactor, 0.35, 0.85);
 
       fog.color.copy(skyHorizonColor);
-      // Crystal-clear Florida air near the camera; gentle coastal haze only on the far 8–15km horizon!
-      fog.density = 0.000048 * hazeMultiplier * (1 + goldenFactor * 0.22);
+      // Ultra-clean air across Port Canaveral & Cape Canaveral — gentle atmospheric fade only far toward the horizon!
+      fog.density = 0.000032 * hazeMultiplier * (1 + goldenFactor * 0.18);
 
       renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 0.92, nightFactor);
 

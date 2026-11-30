@@ -156,32 +156,45 @@ export function buildTerrainAndHorizon(
 
   const LAND_Y = 1.65;
 
-  // 1. REAL SATELLITE ORTHOPHOTO TERRAIN (4096x4096 Zoom-16 Esri World Imagery + close-up micro-detail bump!)
+  // 1. REAL SATELLITE ORTHOPHOTO TERRAIN (4096x4096 Zoom-16 Esri World Imagery — 100% crisp, zero grid!)
   const coreTerrainMat = new THREE.MeshStandardMaterial({
     map: satCoreTex ?? textures.grassMap,
-    bumpMap: textures.concreteBump,
-    bumpScale: 0.14,
     color: satCoreTex ? 0xffffff : 0xdbe6cf,
-    roughness: 0.9,
+    roughness: 0.92,
     metalness: 0.0,
   });
-  // Add crisp high-frequency world-space micro-grain detail when close to the ground so satellite pixels never look soft!
+  // Subtle organic non-repeating micro-grain at street level (zero grid/checkerboard!)
   if (satCoreTex) {
     coreTerrainMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWP;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTerrainWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWP;')
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vTerrainWP;
+           float tHash(vec2 p) {
+             p = fract(p * vec2(127.1, 311.7));
+             p += dot(p, p + 34.23);
+             return fract(p.x * p.y);
+           }
+           float tNoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             f = f * f * (3.0 - 2.0 * f);
+             return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x),
+                        mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
+           }`
+        )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
            float gDist = length(cameraPosition - vTerrainWP);
-           float detailFade = 1.0 - smoothstep(40.0, 420.0, gDist);
-           float g1 = sin(vTerrainWP.x * 2.4) * cos(vTerrainWP.z * 2.4);
-           float g2 = sin(vTerrainWP.x * 7.1 + vTerrainWP.z * 5.3) * 0.5;
-           float grain = (g1 * 0.5 + g2 * 0.5) * 0.075 * detailFade;
-           diffuseColor.rgb *= (1.0 + grain);`
+           float detailFade = 1.0 - smoothstep(25.0, 260.0, gDist);
+           float n1 = tNoise(vTerrainWP.xz * 1.35) - 0.5;
+           float n2 = tNoise(vTerrainWP.xz * 4.7) - 0.5;
+           diffuseColor.rgb *= (1.0 + (n1 * 0.07 + n2 * 0.045) * detailFade);`
         );
     };
   }
@@ -270,23 +283,20 @@ export function buildTerrainAndHorizon(
     group.add(fenders, bollards);
   }
 
-  // 3. Subtle translucent concrete bump detail over Port Canaveral piers (lets real satellite apron markings shine through!)
-  const dockDetailMat = new THREE.MeshStandardMaterial({
-    map: textures.concreteMap,
-    bumpMap: textures.concreteBump,
-    bumpScale: 0.16,
-    color: 0xd5d2c8,
-    roughness: 0.88,
-    transparent: true,
-    opacity: satCoreTex ? 0.32 : 1.0,
-    depthWrite: !satCoreTex,
-  });
-  for (const poly of landData.dockAprons) {
-    const geo = triangulateFlatPoly(poly, LAND_Y + 0.08, 0.03);
-    if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, dockDetailMat);
-    mesh.receiveShadow = true;
-    group.add(mesh);
+  // 3. Dock Apron fallback only if satellite imagery failed to load (never cover 4K satellite orthophotos with hazy overlays!)
+  if (!satCoreTex) {
+    const dockDetailMat = new THREE.MeshStandardMaterial({
+      map: textures.concreteMap,
+      color: 0xd5d2c8,
+      roughness: 0.88,
+    });
+    for (const poly of landData.dockAprons) {
+      const geo = triangulateFlatPoly(poly, LAND_Y + 0.08, 0.03);
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, dockDetailMat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
   }
 
   // 4. Sloped Wet-to-Dry Atlantic Beach Foreshore & Coastal Dunes!
